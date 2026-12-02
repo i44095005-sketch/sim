@@ -1,361 +1,1398 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" class="dark">
 <head>
-  <meta charset="UTF-8">
-  <title>鉄道運行管理シミュレーター（プロトタイプ）</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CTC 運行管理シミュレーター | みなと線 総合指令所</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans JP"', 'Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            ctc: {
+              bg: '#090d16',
+              panel: '#111827',
+              card: '#162032',
+              border: '#263349',
+              accent: '#38bdf8',
+              ok: '#10b981',
+              warn: '#f59e0b',
+              danger: '#ef4444',
+              recover: '#a855f7',
+            }
+          }
+        }
+      }
+    };
+  </script>
   <style>
+    /* カスタムスクロールバーと微細なグリッド背景 */
     body {
-      font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", sans-serif;
-      background-color: #12151a;
-      color: #e0e6ed;
-      text-align: center;
-      margin: 0;
-      padding: 20px;
+      background-color: #090d16;
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.08) 0%, transparent 55%),
+        linear-gradient(to right, rgba(38, 51, 73, 0.22) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(38, 51, 73, 0.22) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+      color: #f1f5f9;
+      overflow-x: hidden;
     }
-    h1 {
-      font-size: 22px;
-      margin-bottom: 5px;
-      color: #4db8ff;
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
     }
-    p.desc {
-      font-size: 13px;
-      color: #9aa5b1;
-      margin-top: 0;
-      margin-bottom: 15px;
+
+    /* スクロールバー装飾 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
     }
-    canvas {
-      background-color: #1b2028;
-      border: 2px solid #323f4b;
-      border-radius: 8px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-      display: block;
-      margin: 0 auto;
+    ::-webkit-scrollbar-track {
+      background: #0b1120;
     }
-    .controls {
-      margin-top: 15px;
-      display: flex;
-      justify-content: center;
-      gap: 12px;
-      flex-wrap: wrap;
+    ::-webkit-scrollbar-thumb {
+      background: #28364e;
+      border-radius: 9999px;
     }
-    button {
-      background-color: #2b3648;
-      color: #ffffff;
-      border: 1px solid #4c607a;
-      padding: 10px 18px;
-      font-size: 14px;
-      font-weight: bold;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: 0.2s;
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4f70;
     }
-    button:hover {
-      background-color: #3d4d66;
+
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.65; transform: scale(1.08); }
     }
-    button.active {
-      background-color: #d97706;
-      border-color: #fbbf24;
-    }
-    button.spawn-local {
-      background-color: #1d4ed8;
-      border-color: #60a5fa;
-    }
-    button.spawn-exp {
-      background-color: #b91c1c;
-      border-color: #f87171;
-    }
-    .status-panel {
-      margin-top: 15px;
-      font-size: 13px;
-      color: #cbd2d9;
+    .animate-signal {
+      animation: pulseGlow 1.6s ease-in-out infinite;
     }
   </style>
 </head>
-<body>
+<body class="min-h-screen flex flex-col selection:bg-sky-500/30 selection:text-sky-200">
+  <!-- トップヘッダー（指令所ステータス＆時刻＆再生コントロール） -->
+  <header class="sticky top-0 z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-6 py-3">
+    <div class="max-w-[1600px] mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <!-- 路線・システム名称 -->
+      <div class="flex items-center justify-between lg:justify-start gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center text-sky-400 shadow-inner">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h8m-8 4h8m-6 4h4M6 3h12a2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2zm1 15l-2 3m12-3l2 3" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">CTC 運行管理シミュレーター</h1>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                みなと線指令所
+              </span>
+            </div>
+            <p class="text-xs text-slate-400">始発：みなと中央 〜 潮見台 〜 学園都市 〜 終着：空港ターミナル（全 18.0 km）</p>
+          </div>
+        </div>
 
-  <h1>簡易 鉄道運行管理シミュレーター</h1>
-  <p class="desc">「B駅（中央駅）」の進入ポイントを切り替え、普通列車を待避線に入れて特急を追い抜かせてみましょう。</p>
+        <!-- モバイル用 現在時刻 -->
+        <div class="lg:hidden text-right">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">現在時刻</div>
+          <div id="sim-clock-mobile" class="font-mono text-lg font-bold text-sky-300 tabular-nums">08:00:00</div>
+        </div>
+      </div>
 
-  <!-- 路線図を描画するキャンバス -->
-  <canvas id="simCanvas" width="900" height="280"></canvas>
+      <!-- 中央/右：シミュレータ時計・速度切替・再生/停止/リセット -->
+      <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
+        <!-- デスクトップ用 現在時刻＆概要指標 -->
+        <div class="hidden lg:flex items-center gap-4 bg-slate-900/90 border border-slate-800 rounded-xl px-4 py-1.5 mr-1">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">指令所時刻</div>
+            <div id="sim-clock" class="font-mono text-xl font-bold text-sky-300 tabular-nums leading-tight">08:00:00</div>
+          </div>
+          <div class="h-7 w-px bg-slate-800"></div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">最大遅延</div>
+            <div id="max-delay-badge" class="font-mono text-sm font-bold text-emerald-400 tabular-nums">±0分00秒</div>
+          </div>
+          <div class="h-7 w-px bg-slate-800"></div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">運行状態</div>
+            <div id="line-health-badge" class="text-xs font-semibold text-emerald-400">平常運転</div>
+          </div>
+        </div>
 
-  <!-- 指令操作ボタン -->
-  <div class="controls">
-    <button id="btnSwitch" onclick="toggleSwitch()">B駅 進入ポイント：【現在：本線（直進）】</button>
-    <button id="btnHoldSiding" onclick="toggleHoldSiding()">B駅 待避線出発信号：【現在：進行（青）】</button>
-    <button class="spawn-local" onclick="spawnTrain('local')">＋ 普通列車を発車（遅い）</button>
-    <button class="spawn-exp" onclick="spawnTrain('express')">＋ 特急列車を発車（速い）</button>
-  </div>
+        <!-- 再生・一時停止ボタン -->
+        <button id="btn-toggle-play" type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 transition shadow-lg shadow-sky-500/20 cursor-pointer">
+          <span id="play-icon">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          </span>
+          <span id="play-label">一時停止</span>
+        </button>
 
-  <div class="status-panel" id="statusText">
-    操作ヒント：普通列車がB駅に近づいたら「進入ポイント」を待避線に切り替え、待避線に入ったら「待避線出発信号」を停止（赤）にして特急を先に行かせます。
-  </div>
+        <!-- 速度倍率ボタン群 -->
+        <div class="inline-flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1" role="group" aria-label="シミュレーション速度">
+          <button type="button" data-speed="1" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold text-slate-300 hover:text-white transition cursor-pointer">1x</button>
+          <button type="button" data-speed="5" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 transition cursor-pointer">5x</button>
+          <button type="button" data-speed="15" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold text-slate-300 hover:text-white transition cursor-pointer">15x</button>
+        </div>
 
-<script>
-  const canvas = document.getElementById("simCanvas");
-  const ctx = canvas.getContext("2d");
+        <!-- リセットボタン -->
+        <button id="btn-reset" type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>リセット</span>
+        </button>
+      </div>
+    </div>
+  </header>
 
-  // --- 路線とシステムの設定 ---
-  const TRACK_LENGTH = 800; // 線路の論理的な長さ (0〜800)
-  const OFFSET_X = 50;      // 描画の左余白
-  const MAIN_Y = 120;       // 本線のY座標
-  const SIDING_Y = 190;     // 待避線のY座標
+  <!-- トースト通知エリア（alert()代替のモダン通知） -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
 
-  // B駅（待避駅）の区間定義 (x = 340 〜 460)
-  const SIDING_START = 340;
-  const SIDING_END = 460;
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-4 space-y-4">
 
-  // 指令員が操作する状態フラグ
-  let switchToSiding = false; // false: 本線へ直進, true: 待避線へ分岐
-  let holdSidingTrain = false; // true: 待避線の出口信号を赤（抑止）にする
+    <!-- 1. 路線・駅・列車 リアルタイム路線図パネル -->
+    <section class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-signal"></span>
+          <h2 class="text-sm sm:text-base font-bold text-white">リアルタイム路線モニター（上下線・単線/複線表示）</h2>
+        </div>
+        <!-- 凡例 -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>定時走行</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>遅延（1〜4分）</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>重大遅延（5分以上）</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span>回復運転</span>
+          <span class="text-slate-400">※車両クリックで指令対象に選択</span>
+        </div>
+      </div>
 
-  // 列車のリスト
-  let trains = [];
-  let trainCounter = 1;
+      <!-- レスポンシブ SVG 路線図 -->
+      <div class="w-full overflow-x-auto rounded-xl bg-slate-950/80 border border-slate-800/90 p-2 sm:p-3">
+        <svg id="route-svg" viewBox="0 0 1200 290" class="w-full min-w-[760px] h-auto select-none" role="img" aria-label="みなと線 リアルタイム路線図">
+          <defs>
+            <filter id="train-glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="3.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <pattern id="track-sleepers" width="16" height="12" patternUnits="userSpaceOnUse">
+              <line x1="8" y1="0" x2="8" y2="12" stroke="#1e293b" stroke-width="2" />
+            </pattern>
+          </defs>
 
-  // --- UI操作関数 ---
-  function toggleSwitch() {
-    switchToSiding = !switchToSiding;
-    const btn = document.getElementById("btnSwitch");
-    if (switchToSiding) {
-      btn.textContent = "B駅 進入ポイント：【現在：待避線（分岐）】";
-      btn.classList.add("active");
-    } else {
-      btn.textContent = "B駅 進入ポイント：【現在：本線（直進）】";
-      btn.classList.remove("active");
+          <!-- 方向ラベル -->
+          <text x="65" y="28" fill="#64748b" font-size="12" font-weight="600" font-family="Noto Sans JP, sans-serif">
+            ▶ 下り（みなと中央 → 空港ターミナル）
+          </text>
+          <text x="1135" y="268" text-anchor="end" fill="#64748b" font-size="12" font-weight="600" font-family="Noto Sans JP, sans-serif">
+            ◀ 上り（空港ターミナル → みなと中央）
+          </text>
+
+          <!-- 下り線レール（y = 95） -->
+          <line x1="90" y1="95" x2="1110" y2="95" stroke="#1e293b" stroke-width="10" stroke-linecap="round" />
+          <line x1="90" y1="95" x2="1110" y2="95" stroke="#38bdf8" stroke-width="3" stroke-dasharray="6 4" opacity="0.45" />
+
+          <!-- 上り線レール（y = 195） -->
+          <line x1="90" y1="195" x2="1110" y2="195" stroke="#1e293b" stroke-width="10" stroke-linecap="round" />
+          <line x1="90" y1="195" x2="1110" y2="195" stroke="#34d399" stroke-width="3" stroke-dasharray="6 4" opacity="0.45" />
+
+          <!-- 駅・キロ程レイヤー（JSで描画） -->
+          <g id="svg-stations-layer"></g>
+
+          <!-- 気象・信号アラート表示レイヤー（JSで描画） -->
+          <g id="svg-hazards-layer"></g>
+
+          <!-- 列車レイヤー（JSで描画） -->
+          <g id="svg-trains-layer"></g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 2. 指令操作パネル & ダイヤ・運行状況ダッシュボード -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+
+      <!-- 左カラム（5列）：運行管理・指令操作パネル & トラブル発生 -->
+      <section class="xl:col-span-5 flex flex-col gap-4">
+
+        <!-- 列車個別指令パネル -->
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <span class="text-sky-400">⚡</span> 列車指令操作パネル
+            </h2>
+            <span class="text-[11px] text-slate-400 font-mono">DISPATCH CMD</span>
+          </div>
+
+          <!-- 対象列車セレクタ -->
+          <div class="mb-4">
+            <label for="target-train-select" class="block text-xs font-medium text-slate-400 mb-1.5">
+              指令対象列車を選択
+            </label>
+            <select id="target-train-select"
+              class="w-full bg-slate-950 border border-slate-700 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none transition">
+            </select>
+          </div>
+
+          <!-- 選択中列車のサマリーカード -->
+          <div id="selected-train-summary" class="bg-slate-950/80 border border-slate-800/90 rounded-xl p-3 mb-4 text-xs space-y-1.5">
+            <!-- JSで更新 -->
+          </div>
+
+          <!-- 指令アクションボタン群 -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button id="cmd-delay-3" type="button"
+              class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs sm:text-sm font-semibold transition cursor-pointer">
+              <span>⏱ 遅延発生（+3分）</span>
+              <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-amber-500/20">+180s</span>
+            </button>
+
+            <button id="cmd-recover" type="button"
+              class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-200 text-xs sm:text-sm font-semibold transition cursor-pointer">
+              <span>🚀 回復運転（増速）</span>
+              <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-purple-500/20">1.35x</span>
+            </button>
+
+            <button id="cmd-hold" type="button"
+              class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs sm:text-sm font-semibold transition cursor-pointer">
+              <span>🛑 臨時停車（60秒）</span>
+              <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-rose-500/20">HOLD</span>
+            </button>
+
+            <button id="cmd-turnaround" type="button"
+              class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs sm:text-sm font-semibold transition cursor-pointer">
+              <span>🔄 折り返し運転設定</span>
+              <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-sky-500/20">REV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- トラブルイベント発生・復旧パネル -->
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <span class="text-amber-400">⚠️</span> トラブル・事象シミュレーション
+            </h2>
+            <button id="btn-clear-hazards" type="button"
+              class="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-medium transition cursor-pointer">
+              全事象解除
+            </button>
+          </div>
+
+          <p class="text-xs text-slate-400 mb-3">
+            手動で事象を発生させるか、ランダム事象をトリガーして指令対応を訓練できます。
+          </p>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button id="ev-signal" type="button"
+              class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800/90 border border-slate-700 text-left text-xs font-medium text-slate-200 transition cursor-pointer">
+              <span class="text-base">🚦</span>
+              <div>
+                <div class="font-semibold text-white">信号確認（速度制限）</div>
+                <div class="text-[11px] text-slate-400">該当区間を徐行化</div>
+              </div>
+            </button>
+
+            <button id="ev-medical" type="button"
+              class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800/90 border border-slate-700 text-left text-xs font-medium text-slate-200 transition cursor-pointer">
+              <span class="text-base">🩺</span>
+              <div>
+                <div class="font-semibold text-white">乗客急病人対応</div>
+                <div class="text-[11px] text-slate-400">駅停車延長・遅延発生</div>
+              </div>
+            </button>
+
+            <button id="ev-wind" type="button"
+              class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800/90 border border-slate-700 text-left text-xs font-medium text-slate-200 transition cursor-pointer">
+              <span class="text-base">🌬️</span>
+              <div>
+                <div class="font-semibold text-white">沿岸強風規制</div>
+                <div class="text-[11px] text-slate-400">潮見台〜空港間で減速</div>
+              </div>
+            </button>
+
+            <button id="ev-random" type="button"
+              class="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-left text-xs font-semibold text-amber-200 transition cursor-pointer">
+              <span class="text-base">🎲</span>
+              <div>
+                <div class="font-semibold text-amber-100">ランダム事象発生</div>
+                <div class="text-[11px] text-amber-300/80">突発トラブルを抽選</div>
+              </div>
+            </button>
+          </div>
+
+          <!-- アクティブ事象一覧 -->
+          <div id="active-hazards-list" class="mt-3 space-y-1.5 text-xs"></div>
+        </div>
+      </section>
+
+      <!-- 右カラム（7列）：ダイヤ・運行状況ダッシュボード & 運行ログ -->
+      <section class="xl:col-span-7 flex flex-col gap-4">
+
+        <!-- 列車ステータス一覧テーブル -->
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <span class="text-emerald-400">📋</span> 列車運行状況・ダイヤ予測ダッシュボード
+            </h2>
+            <span id="active-train-count" class="text-xs font-mono text-slate-400">0/0 運用中</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse min-w-[640px]">
+              <thead>
+                <tr class="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                  <th class="py-2.5 px-2.5">列車 / 種別</th>
+                  <th class="py-2.5 px-2.5">方向・現在位置</th>
+                  <th class="py-2.5 px-2.5">速度</th>
+                  <th class="py-2.5 px-2.5">終着予定 / 予測</th>
+                  <th class="py-2.5 px-2.5">遅れ</th>
+                  <th class="py-2.5 px-2.5">ステータス</th>
+                </tr>
+              </thead>
+              <tbody id="train-table-body" class="divide-y divide-slate-800/70 text-xs sm:text-sm">
+                <!-- JSで描画 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 運行記録・指令ログ -->
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex-1 flex flex-col min-h-[240px]">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <span class="text-sky-400">📝</span> 運行管理ログ・指令記録
+            </h2>
+            <button id="btn-clear-logs" type="button"
+              class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer">
+              ログ消去
+            </button>
+          </div>
+
+          <div id="operation-log" class="flex-1 max-h-[260px] overflow-y-auto space-y-1.5 pr-1 font-mono text-xs">
+            <!-- JSで描画 -->
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-800/80 bg-slate-950/70 py-3 px-4 text-center text-xs text-slate-500">
+    CTC 運行管理シミュレーター（みなと線） — GitHub Pages 単一ファイル版
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * 運行管理シミュレーター（単一ファイル index.html）
+     * アーキテクチャ概要：
+     * 1. STATIONS: 路線上の駅定義（キロ程 km、SVG上のX座標、標準停車秒数）
+     * 2. state: シミュレータ時刻、再生状態、速度倍率、列車配列、事象配列、ログ配列
+     * 3. シミュレーションループ（requestAnimationFrame + デルタタイム）:
+     *    - 各列車の走行/停車/折り返し/遅延/回復運転を計算
+     *    - 事象（信号確認、急病人、強風）による速度制限・停車延長を反映
+     *    - 終着駅到達時の折り返しまたは待機・再出発を処理
+     * 4. 描画レイヤー:
+     *    - SVG路線図の駅・事象・列車マーカー更新
+     *    - 指令パネル・ダッシュボードテーブル・運行ログの更新
+     * =========================================================================
+     */
+
+    // 路線駅定義（0.0km 〜 18.0km）
+    const STATIONS = [
+      { id: 'minato',  name: 'みなと中央', km: 0.0,  x: 110,  dwellSec: 25, major: true },
+      { id: 'shiomi',  name: '潮見台',     km: 5.5,  x: 440,  dwellSec: 20, major: false },
+      { id: 'gakuen',  name: '学園都市',   km: 12.0, x: 770,  dwellSec: 20, major: false },
+      { id: 'airport', name: '空港ターミナル', km: 18.0, x: 1090, dwellSec: 30, major: true },
+    ];
+
+    const TOTAL_KM = STATIONS[STATIONS.length - 1].km; // 18.0 km
+    const START_TIME_SEC = 8 * 3600; // 08:00:00 開始
+
+    // 初期列車データ生成ヘルパー
+    function createInitialTrains() {
+      return [
+        {
+          id: '101M',
+          name: 'エアポート快速 101号',
+          type: '快速',
+          color: '#38bdf8',
+          dir: 'down', // 'down': 0 -> 18km, 'up': 18 -> 0km
+          posKm: 1.2,
+          baseSpeedKmh: 84,
+          currentSpeedKmh: 84,
+          delaySec: 0,
+          recoverFactor: 1.0,
+          dwellRemainingSec: 0,
+          manualHoldSec: 0,
+          scheduledArrivalSec: START_TIME_SEC + 16 * 60, // 08:16:00 空港着予定
+          lastStationIdx: 0,
+          nextStationIdx: 1,
+          status: '走行中',
+          turnaroundScheduled: false,
+          active: true,
+        },
+        {
+          id: '103S',
+          name: 'みなと普通 103列車',
+          type: '普通',
+          color: '#34d399',
+          dir: 'down',
+          posKm: 0.0,
+          baseSpeedKmh: 62,
+          currentSpeedKmh: 0,
+          delaySec: 0,
+          recoverFactor: 1.0,
+          dwellRemainingSec: 12,
+          manualHoldSec: 0,
+          scheduledArrivalSec: START_TIME_SEC + 22 * 60, // 08:22:00 空港着予定
+          lastStationIdx: 0,
+          nextStationIdx: 1,
+          status: '駅停車中',
+          turnaroundScheduled: false,
+          active: true,
+        },
+        {
+          id: '202M',
+          name: 'エアポート快速 202号',
+          type: '快速',
+          color: '#60a5fa',
+          dir: 'up',
+          posKm: 16.4,
+          baseSpeedKmh: 84,
+          currentSpeedKmh: 84,
+          delaySec: 0,
+          recoverFactor: 1.0,
+          dwellRemainingSec: 0,
+          manualHoldSec: 0,
+          scheduledArrivalSec: START_TIME_SEC + 15 * 60, // 08:15:00 みなと中央着予定
+          lastStationIdx: 3,
+          nextStationIdx: 2,
+          status: '走行中',
+          turnaroundScheduled: false,
+          active: true,
+        },
+        {
+          id: '204S',
+          name: 'みなと普通 204列車',
+          type: '普通',
+          color: '#2dd4bf',
+          dir: 'up',
+          posKm: 18.0,
+          baseSpeedKmh: 62,
+          currentSpeedKmh: 0,
+          delaySec: 0,
+          recoverFactor: 1.0,
+          dwellRemainingSec: 15,
+          manualHoldSec: 0,
+          scheduledArrivalSec: START_TIME_SEC + 23 * 60, // 08:23:00 みなと中央着予定
+          lastStationIdx: 3,
+          nextStationIdx: 2,
+          status: '駅停車中',
+          turnaroundScheduled: false,
+          active: true,
+        }
+      ];
     }
-  }
 
-  function toggleHoldSiding() {
-    holdSidingTrain = !holdSidingTrain;
-    const btn = document.getElementById("btnHoldSiding");
-    if (holdSidingTrain) {
-      btn.textContent = "B駅 待避線出発信号：【現在：停止（赤）】";
-      btn.classList.add("active");
-    } else {
-      btn.textContent = "B駅 待避線出発信号：【現在：進行（青）】";
-      btn.classList.remove("active");
+    // アプリケーション状態
+    const state = {
+      simTimeSec: START_TIME_SEC,
+      isPlaying: true,
+      speedMultiplier: 5, // 1, 5, 15
+      selectedTrainId: '101M',
+      trains: createInitialTrains(),
+      hazards: [], // { id, type, label, kmStart, kmEnd, speedCapKmh, remainingSec }
+      logs: [],
+      lastFrameTs: null,
+      uiSyncAccumulator: 0,
+    };
+
+    // 時刻フォーマット（HH:MM:SS）
+    function formatClock(totalSec) {
+      const sec = ((Math.floor(totalSec) % 86400) + 86400) % 86400;
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
     }
-  }
 
-  // 新しい列車をA駅（左端）から発車させる
-  function spawnTrain(type) {
-    // スタート地点付近にすでに列車がいる場合は発車できない（閉塞チェック）
-    const blocked = trains.some(t => t.x < 70 && t.track === "main");
-    if (blocked) {
-      alert("A駅の出発信号が赤（前方に列車が在線中）のため発車できません！");
-      return;
+    // 遅れフォーマット（+X分YY秒 / 定時）
+    function formatDelay(delaySec) {
+      const rounded = Math.round(delaySec);
+      if (Math.abs(rounded) < 5) {
+        return { text: '定時', tone: 'ok' };
+      }
+      const sign = rounded >= 0 ? '+' : '-';
+      const absSec = Math.abs(rounded);
+      const mins = Math.floor(absSec / 60);
+      const secs = absSec % 60;
+      const text = `${sign}${mins}分${String(secs).padStart(2, '0')}秒`;
+      if (rounded < 0) return { text, tone: 'recover' };
+      if (rounded < 300) return { text, tone: 'warn' };
+      return { text, tone: 'danger' };
     }
 
-    trains.push({
-      id: trainCounter++,
-      type: type, // 'local' (普通) または 'express' (特急)
-      name: (type === "express" ? "特急" : "普通") + trainCounter,
-      x: 10,
-      maxSpeed: type === "express" ? 2.2 : 1.1,
-      speed: 0,
-      track: "main", // 'main' (本線) または 'siding' (待避線)
-      stationStopTimer: 0 // 駅停車時間カウンター
+    // トースト通知表示（ブラウザ標準 alert() は使用しない）
+    function showToast(message, level = 'info') {
+      try {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const colorMap = {
+          info: 'bg-slate-900/95 border-sky-500/50 text-sky-200',
+          warn: 'bg-slate-900/95 border-amber-500/50 text-amber-200',
+          danger: 'bg-slate-900/95 border-rose-500/50 text-rose-200',
+          ok: 'bg-slate-900/95 border-emerald-500/50 text-emerald-200',
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto border rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium shadow-2xl transition-all duration-300 ${colorMap[level] || colorMap.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(8px)';
+          setTimeout(() => el.remove(), 300);
+        }, 2800);
+      } catch (err) {
+        console.error('Toast error:', err);
+      }
+    }
+
+    // 運行ログ追加
+    function addLog(message, category = 'INFO') {
+      const entry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timeStr: formatClock(state.simTimeSec),
+        category,
+        message,
+      };
+      state.logs.unshift(entry);
+      if (state.logs.length > 120) {
+        state.logs.length = 120;
+      }
+      renderLogs();
+    }
+
+    // km位置からSVG上のX座標を線形補間
+    function kmToSvgX(km) {
+      const clamped = Math.max(0, Math.min(TOTAL_KM, km));
+      for (let i = 0; i < STATIONS.length - 1; i++) {
+        const a = STATIONS[i];
+        const b = STATIONS[i + 1];
+        if (clamped >= a.km && clamped <= b.km) {
+          const ratio = (clamped - a.km) / (b.km - a.km);
+          return a.x + ratio * (b.x - a.x);
+        }
+      }
+      return STATIONS[0].x;
+    }
+
+    // 現在位置付近の駅名を取得
+    function getNearestStationLabel(train) {
+      for (const st of STATIONS) {
+        if (Math.abs(train.posKm - st.km) < 0.25) {
+          return `${st.name}駅`;
+        }
+      }
+      const nextSt = STATIONS[train.nextStationIdx];
+      const dirArrow = train.dir === 'down' ? '→' : '←';
+      return `${nextSt ? nextSt.name : ''} ${dirArrow} (${train.posKm.toFixed(1)}km)`;
+    }
+
+    // 静的駅・キロ程のSVG描画
+    function renderStaticStations() {
+      const layer = document.getElementById('svg-stations-layer');
+      if (!layer) return;
+      layer.innerHTML = '';
+
+      STATIONS.forEach((st) => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+        // 上下線貫通の駅ホームライン
+        const vLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        vLine.setAttribute('x1', st.x);
+        vLine.setAttribute('y1', 72);
+        vLine.setAttribute('x2', st.x);
+        vLine.setAttribute('y2', 218);
+        vLine.setAttribute('stroke', st.major ? '#475569' : '#334155');
+        vLine.setAttribute('stroke-width', st.major ? '2.5' : '1.5');
+        vLine.setAttribute('stroke-dasharray', st.major ? 'none' : '3 3');
+        g.appendChild(vLine);
+
+        // 下り・上りホームマーカー
+        [95, 195].forEach((yPos) => {
+          const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          rect.setAttribute('x', st.x - 16);
+          rect.setAttribute('y', yPos - 6);
+          rect.setAttribute('width', 32);
+          rect.setAttribute('height', 12);
+          rect.setAttribute('rx', 3);
+          rect.setAttribute('fill', '#0f172a');
+          rect.setAttribute('stroke', st.major ? '#38bdf8' : '#64748b');
+          rect.setAttribute('stroke-width', '1.5');
+          g.appendChild(rect);
+        });
+
+        // 駅名ラベル
+        const nameText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        nameText.setAttribute('x', st.x);
+        nameText.setAttribute('y', 56);
+        nameText.setAttribute('text-anchor', 'middle');
+        nameText.setAttribute('fill', st.major ? '#f8fafc' : '#cbd5e1');
+        nameText.setAttribute('font-size', st.major ? '13' : '12');
+        nameText.setAttribute('font-weight', st.major ? '700' : '600');
+        nameText.setAttribute('font-family', 'Noto Sans JP, sans-serif');
+        nameText.textContent = st.name;
+        g.appendChild(nameText);
+
+        // キロ程ラベル
+        const kmText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        kmText.setAttribute('x', st.x);
+        kmText.setAttribute('y', 238);
+        kmText.setAttribute('text-anchor', 'middle');
+        kmText.setAttribute('fill', '#64748b');
+        kmText.setAttribute('font-size', '11');
+        kmText.setAttribute('font-family', 'JetBrains Mono, monospace');
+        kmText.textContent = `${st.km.toFixed(1)}km`;
+        g.appendChild(kmText);
+
+        layer.appendChild(g);
+      });
+    }
+
+    // 事象による速度制限を取得
+    function getSpeedCapForPos(km) {
+      let cap = Infinity;
+      for (const h of state.hazards) {
+        if (km >= h.kmStart && km <= h.kmEnd) {
+          cap = Math.min(cap, h.speedCapKmh);
+        }
+      }
+      return cap;
+    }
+
+    // 1フレーム分の物理・ダイヤシミュレーション更新
+    function stepSimulation(dtRealSec) {
+      const dtSim = dtRealSec * state.speedMultiplier;
+      if (dtSim <= 0) return;
+
+      state.simTimeSec += dtSim;
+
+      // 事象の残り時間更新
+      for (let i = state.hazards.length - 1; i >= 0; i--) {
+        state.hazards[i].remainingSec -= dtSim;
+        if (state.hazards[i].remainingSec <= 0) {
+          const expired = state.hazards.splice(i, 1)[0];
+          addLog(`事象「${expired.label}」の規制時間が終了し解除されました。`, 'RECOVERY');
+        }
+      }
+
+      // 各列車の状態更新
+      for (const train of state.trains) {
+        if (!train.active) continue;
+
+        // 回復運転の自然減衰（遅れが解消したら通常1.0へ戻す）
+        if (train.recoverFactor > 1.0 && train.delaySec <= 5) {
+          train.recoverFactor = 1.0;
+          addLog(`${train.id} ${train.name}：遅れが回復したため通常運転へ移行しました。`, 'RECOVERY');
+        }
+
+        // 臨時停車カウントダウン
+        if (train.manualHoldSec > 0) {
+          const holdConsumed = Math.min(train.manualHoldSec, dtSim);
+          train.manualHoldSec -= holdConsumed;
+          train.delaySec += holdConsumed;
+          train.currentSpeedKmh = 0;
+          train.status = `臨時停車中 (${Math.ceil(train.manualHoldSec)}s)`;
+          continue;
+        }
+
+        // 駅停車カウントダウン
+        if (train.dwellRemainingSec > 0) {
+          const dwellConsumed = Math.min(train.dwellRemainingSec, dtSim);
+          train.dwellRemainingSec -= dwellConsumed;
+          train.currentSpeedKmh = 0;
+          train.status = `駅停車中 (${Math.ceil(train.dwellRemainingSec)}s)`;
+          continue;
+        }
+
+        // 走行速度の決定
+        const speedCap = getSpeedCapForPos(train.posKm);
+        let targetSpeed = train.baseSpeedKmh * train.recoverFactor;
+        if (speedCap < targetSpeed) {
+          targetSpeed = speedCap;
+        }
+        train.currentSpeedKmh = Math.round(targetSpeed);
+
+        // 移動距離（km） = 速度(km/h) * 時間(h)
+        const deltaKm = (train.currentSpeedKmh / 3600) * dtSim;
+
+        if (train.dir === 'down') {
+          const nextPos = train.posKm + deltaKm;
+          // 途中駅チェック
+          for (let idx = 1; idx < STATIONS.length - 1; idx++) {
+            const st = STATIONS[idx];
+            if (train.posKm < st.km && nextPos >= st.km) {
+              train.posKm = st.km;
+              train.lastStationIdx = idx;
+              train.nextStationIdx = idx + 1;
+
+              // 折り返し設定が有効な場合は中間駅で折り返し
+              if (train.turnaroundScheduled) {
+                train.turnaroundScheduled = false;
+                train.dir = 'up';
+                train.nextStationIdx = idx - 1;
+                train.dwellRemainingSec = st.dwellSec;
+                train.scheduledArrivalSec += 18 * 60;
+                addLog(`${train.id}：${st.name}駅で上り折り返し運転へ変更しました。`, 'CMD');
+              } else {
+                train.dwellRemainingSec = st.dwellSec;
+              }
+              break;
+            }
+          }
+
+          if (train.dwellRemainingSec === 0 && train.dir === 'down') {
+            if (nextPos >= TOTAL_KM) {
+              train.posKm = TOTAL_KM;
+              train.lastStationIdx = STATIONS.length - 1;
+              train.nextStationIdx = STATIONS.length - 2;
+              train.dir = 'up';
+              train.dwellRemainingSec = STATIONS[STATIONS.length - 1].dwellSec;
+              train.scheduledArrivalSec += 24 * 60;
+              addLog(`${train.id} ${train.name}：空港ターミナル到着、上り列車として折り返し準備中。`, 'INFO');
+            } else {
+              train.posKm = nextPos;
+            }
+          }
+        } else {
+          // 上り（18.0 -> 0.0km）
+          const nextPos = train.posKm - deltaKm;
+          for (let idx = STATIONS.length - 2; idx >= 1; idx--) {
+            const st = STATIONS[idx];
+            if (train.posKm > st.km && nextPos <= st.km) {
+              train.posKm = st.km;
+              train.lastStationIdx = idx;
+              train.nextStationIdx = idx - 1;
+
+              if (train.turnaroundScheduled) {
+                train.turnaroundScheduled = false;
+                train.dir = 'down';
+                train.nextStationIdx = idx + 1;
+                train.dwellRemainingSec = st.dwellSec;
+                train.scheduledArrivalSec += 18 * 60;
+                addLog(`${train.id}：${st.name}駅で下り折り返し運転へ変更しました。`, 'CMD');
+              } else {
+                train.dwellRemainingSec = st.dwellSec;
+              }
+              break;
+            }
+          }
+
+          if (train.dwellRemainingSec === 0 && train.dir === 'up') {
+            if (nextPos <= 0) {
+              train.posKm = 0;
+              train.lastStationIdx = 0;
+              train.nextStationIdx = 1;
+              train.dir = 'down';
+              train.dwellRemainingSec = STATIONS[0].dwellSec;
+              train.scheduledArrivalSec += 24 * 60;
+              addLog(`${train.id} ${train.name}：みなと中央到着、下り列車として折り返し準備中。`, 'INFO');
+            } else {
+              train.posKm = nextPos;
+            }
+          }
+        }
+
+        // 速度制限下では微増で遅れが蓄積するリアルさ付与
+        if (speedCap < train.baseSpeedKmh * 0.85) {
+          const lossRatio = 1 - (speedCap / train.baseSpeedKmh);
+          train.delaySec += dtSim * lossRatio * 0.65;
+        } else if (train.recoverFactor > 1.0 && train.delaySec > 0) {
+          // 回復運転中は遅れを少しずつ短縮
+          train.delaySec = Math.max(0, train.delaySec - dtSim * 0.45);
+        }
+
+        // ステータス文字列の更新
+        if (train.recoverFactor > 1.0 && train.delaySec > 5) {
+          train.status = '回復運転中';
+        } else if (train.currentSpeedKmh < train.baseSpeedKmh * 0.75) {
+          train.status = '減速・徐行中';
+        } else if (train.delaySec >= 60) {
+          train.status = '遅延走行中';
+        } else {
+          train.status = '走行中';
+        }
+      }
+    }
+
+    // 路線図上の列車＆事象描画
+    function renderMapDynamic() {
+      const trainsLayer = document.getElementById('svg-trains-layer');
+      const hazardsLayer = document.getElementById('svg-hazards-layer');
+      if (!trainsLayer || !hazardsLayer) return;
+
+      // 事象ゾーン描画
+      hazardsLayer.innerHTML = '';
+      state.hazards.forEach((h) => {
+        const x1 = kmToSvgX(h.kmStart);
+        const x2 = kmToSvgX(h.kmEnd);
+        const w = Math.max(24, Math.abs(x2 - x1));
+        const left = Math.min(x1, x2);
+
+        const zone = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        zone.setAttribute('x', left);
+        zone.setAttribute('y', 78);
+        zone.setAttribute('width', w);
+        zone.setAttribute('height', 134);
+        zone.setAttribute('rx', 8);
+        zone.setAttribute('fill', 'rgba(245, 158, 11, 0.08)');
+        zone.setAttribute('stroke', '#f59e0b');
+        zone.setAttribute('stroke-width', '1.2');
+        zone.setAttribute('stroke-dasharray', '4 4');
+        hazardsLayer.appendChild(zone);
+
+        const badge = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        badge.setAttribute('x', left + w / 2);
+        badge.setAttribute('y', 148);
+        badge.setAttribute('text-anchor', 'middle');
+        badge.setAttribute('fill', '#fbbf24');
+        badge.setAttribute('font-size', '11');
+        badge.setAttribute('font-weight', '700');
+        badge.setAttribute('font-family', 'Noto Sans JP, sans-serif');
+        badge.textContent = `⚠ ${h.label} (${h.speedCapKmh}km/h)`;
+        hazardsLayer.appendChild(badge);
+      });
+
+      // 列車マーカー描画
+      trainsLayer.innerHTML = '';
+      state.trains.forEach((train) => {
+        const cx = kmToSvgX(train.posKm);
+        const cy = train.dir === 'down' ? 95 : 195;
+        const isSelected = train.id === state.selectedTrainId;
+
+        const delayInfo = formatDelay(train.delaySec);
+        let markerColor = train.color;
+        if (train.recoverFactor > 1.0 && train.delaySec > 5) {
+          markerColor = '#c084fc'; // 回復運転
+        } else if (delayInfo.tone === 'danger') {
+          markerColor = '#f43f5e'; // 重大遅延
+        } else if (delayInfo.tone === 'warn') {
+          markerColor = '#fbbf24'; // 軽微遅延
+        }
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'cursor-pointer');
+        g.addEventListener('click', () => {
+          state.selectedTrainId = train.id;
+          const selectEl = document.getElementById('target-train-select');
+          if (selectEl) selectEl.value = train.id;
+          renderSelectedTrainSummary();
+          renderMapDynamic();
+          renderTable();
+        });
+
+        // 選択中リング
+        if (isSelected) {
+          const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          ring.setAttribute('cx', cx);
+          ring.setAttribute('cy', cy);
+          ring.setAttribute('r', 17);
+          ring.setAttribute('fill', 'none');
+          ring.setAttribute('stroke', '#ffffff');
+          ring.setAttribute('stroke-width', '2');
+          ring.setAttribute('stroke-dasharray', '3 2');
+          g.appendChild(ring);
+        }
+
+        // 車両本体（角丸カプセル）
+        const pill = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        pill.setAttribute('x', cx - 18);
+        pill.setAttribute('y', cy - 10);
+        pill.setAttribute('width', 36);
+        pill.setAttribute('height', 20);
+        pill.setAttribute('rx', 6);
+        pill.setAttribute('fill', markerColor);
+        pill.setAttribute('stroke', '#090d16');
+        pill.setAttribute('stroke-width', '2');
+        if (isSelected) {
+          pill.setAttribute('filter', 'url(#train-glow)');
+        }
+        g.appendChild(pill);
+
+        // 列車番号テキスト
+        const idLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        idLabel.setAttribute('x', cx);
+        idLabel.setAttribute('y', cy + 4);
+        idLabel.setAttribute('text-anchor', 'middle');
+        idLabel.setAttribute('fill', '#090d16');
+        idLabel.setAttribute('font-size', '9.5');
+        idLabel.setAttribute('font-weight', '800');
+        idLabel.setAttribute('font-family', 'JetBrains Mono, monospace');
+        idLabel.textContent = train.id;
+        g.appendChild(idLabel);
+
+        // 上部/下部の情報タグ
+        const tagY = train.dir === 'down' ? cy - 16 : cy + 25;
+        const infoText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        infoText.setAttribute('x', cx);
+        infoText.setAttribute('y', tagY);
+        infoText.setAttribute('text-anchor', 'middle');
+        infoText.setAttribute('fill', isSelected ? '#ffffff' : '#cbd5e1');
+        infoText.setAttribute('font-size', '10.5');
+        infoText.setAttribute('font-weight', isSelected ? '700' : '500');
+        infoText.setAttribute('font-family', 'JetBrains Mono, monospace');
+        const delaySuffix = train.delaySec >= 5 ? ` (${delayInfo.text})` : '';
+        infoText.textContent = `${train.id} ${train.currentSpeedKmh}km/h${delaySuffix}`;
+        g.appendChild(infoText);
+
+        trainsLayer.appendChild(g);
+      });
+    }
+
+    // 選択中列車のサマリー描画
+    function renderSelectedTrainSummary() {
+      const box = document.getElementById('selected-train-summary');
+      const train = state.trains.find((t) => t.id === state.selectedTrainId) || state.trains[0];
+      if (!box || !train) return;
+
+      const delayInfo = formatDelay(train.delaySec);
+      const estArrivalSec = train.scheduledArrivalSec + train.delaySec;
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-white text-sm">${train.id} ${train.name}</span>
+          <span class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-sky-300">${train.dir === 'down' ? '下り' : '上り'}・${train.type}</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-1 text-slate-300 font-mono">
+          <div>位置: <span class="text-white">${getNearestStationLabel(train)}</span></div>
+          <div>速度: <span class="text-white">${train.currentSpeedKmh} km/h</span></div>
+          <div>遅れ: <span class="font-semibold ${
+            delayInfo.tone === 'danger' ? 'text-rose-400' :
+            delayInfo.tone === 'warn' ? 'text-amber-400' :
+            delayInfo.tone === 'recover' ? 'text-purple-400' : 'text-emerald-400'
+          }">${delayInfo.text}</span></div>
+          <div>予測着: <span class="text-sky-300">${formatClock(estArrivalSec).slice(0, 5)}</span></div>
+        </div>
+      `;
+    }
+
+    // 列車ステータス一覧テーブル描画
+    function renderTable() {
+      const tbody = document.getElementById('train-table-body');
+      const countEl = document.getElementById('active-train-count');
+      if (!tbody) return;
+
+      let maxDelay = 0;
+      let activeCount = 0;
+
+      tbody.innerHTML = state.trains.map((t) => {
+        if (t.active) activeCount++;
+        if (t.delaySec > maxDelay) maxDelay = t.delaySec;
+
+        const isSelected = t.id === state.selectedTrainId;
+        const delayInfo = formatDelay(t.delaySec);
+        const estArrivalSec = t.scheduledArrivalSec + t.delaySec;
+
+        let badgeClass = 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+        if (t.status.includes('停車')) {
+          badgeClass = 'bg-slate-700/60 text-slate-200 border-slate-600';
+        } else if (t.status.includes('回復')) {
+          badgeClass = 'bg-purple-500/15 text-purple-300 border-purple-500/30';
+        } else if (t.status.includes('減速') || delayInfo.tone === 'warn') {
+          badgeClass = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+        } else if (delayInfo.tone === 'danger') {
+          badgeClass = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+        }
+
+        const delayColor =
+          delayInfo.tone === 'danger' ? 'text-rose-400 font-bold' :
+          delayInfo.tone === 'warn' ? 'text-amber-400 font-semibold' :
+          delayInfo.tone === 'recover' ? 'text-purple-400 font-semibold' : 'text-emerald-400';
+
+        return `
+          <tr data-train-id="${t.id}" class="cursor-pointer transition ${isSelected ? 'bg-sky-500/10' : 'hover:bg-slate-800/40'}">
+            <td class="py-2.5 px-2.5">
+              <div class="font-mono font-bold text-white">${t.id} <span class="text-[11px] font-sans font-normal text-slate-400 ml-1">${t.type}</span></div>
+              <div class="text-xs text-slate-400">${t.name}</div>
+            </td>
+            <td class="py-2.5 px-2.5">
+              <span class="inline-block text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 mr-1">${t.dir === 'down' ? '下り' : '上り'}</span>
+              <span class="text-xs text-slate-200">${getNearestStationLabel(t)}</span>
+            </td>
+            <td class="py-2.5 px-2.5 font-mono text-xs text-slate-200 tabular-nums">${t.currentSpeedKmh} km/h</td>
+            <td class="py-2.5 px-2.5 font-mono text-xs tabular-nums">
+              <span class="text-slate-400">${formatClock(t.scheduledArrivalSec).slice(0, 5)}</span>
+              <span class="text-slate-500 mx-1">→</span>
+              <span class="text-sky-300 font-semibold">${formatClock(estArrivalSec).slice(0, 5)}</span>
+            </td>
+            <td class="py-2.5 px-2.5 font-mono text-xs tabular-nums ${delayColor}">${delayInfo.text}</td>
+            <td class="py-2.5 px-2.5">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${badgeClass}">
+                ${t.status}${t.turnaroundScheduled ? '・折返予' : ''}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      // 行クリックで指令対象選択
+      tbody.querySelectorAll('tr[data-train-id]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const tid = row.getAttribute('data-train-id');
+          if (!tid) return;
+          state.selectedTrainId = tid;
+          const selectEl = document.getElementById('target-train-select');
+          if (selectEl) selectEl.value = tid;
+          renderSelectedTrainSummary();
+          renderMapDynamic();
+          renderTable();
+        });
+      });
+
+      if (countEl) {
+        countEl.textContent = `${activeCount}/${state.trains.length} 運用中`;
+      }
+
+      // ヘッダー最大遅延＆運行状態バッジ更新
+      const maxBadge = document.getElementById('max-delay-badge');
+      const healthBadge = document.getElementById('line-health-badge');
+      const maxInfo = formatDelay(maxDelay);
+
+      if (maxBadge) {
+        maxBadge.textContent = maxInfo.text;
+        maxBadge.className = `font-mono text-sm font-bold tabular-nums ${
+          maxInfo.tone === 'danger' ? 'text-rose-400' :
+          maxInfo.tone === 'warn' ? 'text-amber-400' : 'text-emerald-400'
+        }`;
+      }
+
+      if (healthBadge) {
+        if (state.hazards.length > 0 || maxDelay >= 300) {
+          healthBadge.textContent = '遅延・規制中';
+          healthBadge.className = 'text-xs font-semibold text-amber-400';
+        } else if (maxDelay >= 60) {
+          healthBadge.textContent = '一部乱れ';
+          healthBadge.className = 'text-xs font-semibold text-amber-300';
+        } else {
+          healthBadge.textContent = '平常運転';
+          healthBadge.className = 'text-xs font-semibold text-emerald-400';
+        }
+      }
+    }
+
+    // アクティブ事象一覧描画
+    function renderHazards() {
+      const listEl = document.getElementById('active-hazards-list');
+      if (!listEl) return;
+
+      if (state.hazards.length === 0) {
+        listEl.innerHTML = `<div class="text-slate-500 text-xs py-1">現在発生中の規制・トラブル事象はありません。</div>`;
+        return;
+      }
+
+      listEl.innerHTML = state.hazards.map((h) => `
+        <div class="flex items-center justify-between bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-1.5 text-amber-200">
+          <span>⚠ <strong>${h.label}</strong>（${h.kmStart}〜${h.kmEnd}km / 上限 ${h.speedCapKmh}km/h）</span>
+          <span class="font-mono text-[11px] text-amber-300">残 ${Math.ceil(h.remainingSec)}s</span>
+        </div>
+      `).join('');
+    }
+
+    // 運行ログ描画
+    function renderLogs() {
+      const logEl = document.getElementById('operation-log');
+      if (!logEl) return;
+
+      if (state.logs.length === 0) {
+        logEl.innerHTML = `<div class="text-slate-500">運行記録はありません。</div>`;
+        return;
+      }
+
+      logEl.innerHTML = state.logs.map((item) => {
+        let catClass = 'text-sky-400';
+        if (item.category === 'ALERT') catClass = 'text-amber-400';
+        else if (item.category === 'CMD') catClass = 'text-purple-400';
+        else if (item.category === 'RECOVERY') catClass = 'text-emerald-400';
+
+        return `
+          <div class="flex items-start gap-2 bg-slate-950/70 border border-slate-800/70 rounded-lg px-2.5 py-1.5">
+            <span class="text-slate-500 shrink-0 tabular-nums">[${item.timeStr}]</span>
+            <span class="font-bold shrink-0 ${catClass}">[${item.category}]</span>
+            <span class="text-slate-200 break-words">${item.message}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 時刻表示更新
+    function renderClock() {
+      const clockStr = formatClock(state.simTimeSec);
+      const dClock = document.getElementById('sim-clock');
+      const mClock = document.getElementById('sim-clock-mobile');
+      if (dClock) dClock.textContent = clockStr;
+      if (mClock) mClock.textContent = clockStr;
+    }
+
+    // 列車セレクタ初期化
+    function populateTrainSelect() {
+      const selectEl = document.getElementById('target-train-select');
+      if (!selectEl) return;
+      selectEl.innerHTML = state.trains.map((t) =>
+        `<option value="${t.id}">${t.id} — ${t.name}（${t.dir === 'down' ? '下り' : '上り'}）</option>`
+      ).join('');
+      selectEl.value = state.selectedTrainId;
+    }
+
+    // 事象追加処理
+    function triggerHazard(type) {
+      let hazard = null;
+      if (type === 'signal') {
+        hazard = {
+          id: `h-${Date.now()}`,
+          type: 'signal',
+          label: '信号確認（潮見台〜学園都市）',
+          kmStart: 5.5,
+          kmEnd: 12.0,
+          speedCapKmh: 35,
+          remainingSec: 180,
+        };
+      } else if (type === 'medical') {
+        hazard = {
+          id: `h-${Date.now()}`,
+          type: 'medical',
+          label: '乗客急病人救護（学園都市駅付近）',
+          kmStart: 11.0,
+          kmEnd: 13.0,
+          speedCapKmh: 25,
+          remainingSec: 150,
+        };
+        // 最も近い列車に即時+2分の遅れを反映
+        const nearest = [...state.trains].sort((a, b) => Math.abs(a.posKm - 12.0) - Math.abs(b.posKm - 12.0))[0];
+        if (nearest) {
+          nearest.delaySec += 120;
+          nearest.manualHoldSec = Math.max(nearest.manualHoldSec, 35);
+        }
+      } else if (type === 'wind') {
+        hazard = {
+          id: `h-${Date.now()}`,
+          type: 'wind',
+          label: '沿岸強風徐行規制（潮見台〜空港）',
+          kmStart: 5.5,
+          kmEnd: 18.0,
+          speedCapKmh: 45,
+          remainingSec: 240,
+        };
+      }
+
+      if (!hazard) return;
+      state.hazards.push(hazard);
+      addLog(`事象発生：${hazard.label}（速度上限 ${hazard.speedCapKmh}km/h）`, 'ALERT');
+      showToast(`⚠ ${hazard.label} が発生しました`, 'warn');
+      renderHazards();
+      renderMapDynamic();
+      renderTable();
+    }
+
+    // イベントリスナー登録
+    function bindEvents() {
+      // 再生 / 一時停止
+      const toggleBtn = document.getElementById('btn-toggle-play');
+      toggleBtn?.addEventListener('click', () => {
+        state.isPlaying = !state.isPlaying;
+        const label = document.getElementById('play-label');
+        const icon = document.getElementById('play-icon');
+        if (state.isPlaying) {
+          if (label) label.textContent = '一時停止';
+          if (icon) icon.innerHTML = `<svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>`;
+          addLog('シミュレーションを再開しました。', 'INFO');
+        } else {
+          if (label) label.textContent = '再生';
+          if (icon) icon.innerHTML = `<svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`;
+          addLog('シミュレーションを一時停止しました。', 'INFO');
+        }
+      });
+
+      // 速度倍率切替
+      document.querySelectorAll('.speed-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sp = Number(btn.getAttribute('data-speed'));
+          if (![1, 5, 15].includes(sp)) return;
+          state.speedMultiplier = sp;
+
+          document.querySelectorAll('.speed-btn').forEach((b) => {
+            const active = Number(b.getAttribute('data-speed')) === sp;
+            b.className = active
+              ? 'speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 transition cursor-pointer'
+              : 'speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold text-slate-300 hover:text-white transition cursor-pointer';
+          });
+
+          addLog(`シミュレーション速度を ${sp}x に変更しました。`, 'INFO');
+        });
+      });
+
+      // リセット
+      document.getElementById('btn-reset')?.addEventListener('click', () => {
+        state.simTimeSec = START_TIME_SEC;
+        state.trains = createInitialTrains();
+        state.hazards = [];
+        state.selectedTrainId = '101M';
+        populateTrainSelect();
+        addLog('指令所データを初期状態（08:00:00）へリセットしました。', 'INFO');
+        showToast('初期ダイヤ状態へリセットしました', 'info');
+        renderClock();
+        renderSelectedTrainSummary();
+        renderHazards();
+        renderMapDynamic();
+        renderTable();
+      });
+
+      // 対象列車セレクタ変更
+      document.getElementById('target-train-select')?.addEventListener('change', (e) => {
+        state.selectedTrainId = e.target.value;
+        renderSelectedTrainSummary();
+        renderMapDynamic();
+        renderTable();
+      });
+
+      // 指令1: 遅延発生（+3分）
+      document.getElementById('cmd-delay-3')?.addEventListener('click', () => {
+        const train = state.trains.find((t) => t.id === state.selectedTrainId);
+        if (!train) return;
+        train.delaySec += 180;
+        addLog(`指令：${train.id} ${train.name} に +3分（180秒）の遅延を反映しました。`, 'CMD');
+        showToast(`${train.id} に +3分 の遅延を反映しました`, 'warn');
+        renderSelectedTrainSummary();
+        renderMapDynamic();
+        renderTable();
+      });
+
+      // 指令2: 回復運転
+      document.getElementById('cmd-recover')?.addEventListener('click', () => {
+        const train = state.trains.find((t) => t.id === state.selectedTrainId);
+        if (!train) return;
+        train.recoverFactor = 1.35;
+        addLog(`指令：${train.id} ${train.name} に回復運転（速度倍率1.35x）を指示しました。`, 'CMD');
+        showToast(`${train.id} を回復運転に設定しました`, 'ok');
+        renderSelectedTrainSummary();
+        renderMapDynamic();
+        renderTable();
+      });
+
+      // 指令3: 臨時停車（60秒）
+      document.getElementById('cmd-hold')?.addEventListener('click', () => {
+        const train = state.trains.find((t) => t.id === state.selectedTrainId);
+        if (!train) return;
+        train.manualHoldSec = 60;
+        addLog(`指令：${train.id} ${train.name} に60秒間の臨時停車を指示しました。`, 'CMD');
+        showToast(`${train.id} に60秒の臨時停車を指示しました`, 'danger');
+        renderSelectedTrainSummary();
+        renderMapDynamic();
+        renderTable();
+      });
+
+      // 指令4: 折り返し運転設定
+      document.getElementById('cmd-turnaround')?.addEventListener('click', () => {
+        const train = state.trains.find((t) => t.id === state.selectedTrainId);
+        if (!train) return;
+        train.turnaroundScheduled = !train.turnaroundScheduled;
+        const msg = train.turnaroundScheduled
+          ? `指令：${train.id} ${train.name} に次の中間駅での折り返し運転を設定しました。`
+          : `指令：${train.id} ${train.name} の途中折り返し設定を解除しました。`;
+        addLog(msg, 'CMD');
+        showToast(train.turnaroundScheduled ? `${train.id} 次駅折り返し予約済` : `${train.id} 折り返し解除`, 'info');
+        renderSelectedTrainSummary();
+        renderTable();
+      });
+
+      // トラブル事象ボタン
+      document.getElementById('ev-signal')?.addEventListener('click', () => triggerHazard('signal'));
+      document.getElementById('ev-medical')?.addEventListener('click', () => triggerHazard('medical'));
+      document.getElementById('ev-wind')?.addEventListener('click', () => triggerHazard('wind'));
+      document.getElementById('ev-random')?.addEventListener('click', () => {
+        const pool = ['signal', 'medical', 'wind'];
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        triggerHazard(pick);
+      });
+
+      // 全事象解除
+      document.getElementById('btn-clear-hazards')?.addEventListener('click', () => {
+        if (state.hazards.length === 0) {
+          showToast('解除対象の事象はありません', 'info');
+          return;
+        }
+        state.hazards = [];
+        addLog('指令：発生中の全規制・トラブル事象を解除しました。', 'RECOVERY');
+        showToast('全トラブル事象を解除しました', 'ok');
+        renderHazards();
+        renderMapDynamic();
+        renderTable();
+      });
+
+      // ログ消去
+      document.getElementById('btn-clear-logs')?.addEventListener('click', () => {
+        state.logs = [];
+        renderLogs();
+      });
+    }
+
+    // メインアニメーションループ
+    function animationLoop(timestamp) {
+      try {
+        if (state.lastFrameTs === null) {
+          state.lastFrameTs = timestamp;
+        }
+        const dtRealSec = Math.min(0.25, (timestamp - state.lastFrameTs) / 1000);
+        state.lastFrameTs = timestamp;
+
+        if (state.isPlaying) {
+          stepSimulation(dtRealSec);
+        }
+
+        renderClock();
+        renderMapDynamic();
+
+        state.uiSyncAccumulator += dtRealSec;
+        if (state.uiSyncAccumulator >= 0.25) {
+          state.uiSyncAccumulator = 0;
+          renderSelectedTrainSummary();
+          renderHazards();
+          renderTable();
+        }
+      } catch (err) {
+        console.error('Simulation loop error:', err);
+      }
+      requestAnimationFrame(animationLoop);
+    }
+
+    // 初期化エントリーポイント
+    window.addEventListener('DOMContentLoaded', () => {
+      renderStaticStations();
+      populateTrainSelect();
+      bindEvents();
+      addLog('CTC運行管理システムを起動しました（08:00:00 平常運転開始）。', 'INFO');
+      renderClock();
+      renderSelectedTrainSummary();
+      renderHazards();
+      renderMapDynamic();
+      renderTable();
+      renderLogs();
+      requestAnimationFrame(animationLoop);
     });
-  }
-
-  // --- メインの物理・運行ロジック（毎フレーム実行） ---
-  function update() {
-    for (let i = 0; i < trains.length; i++) {
-      let t = trains[i];
-
-      // 1. 駅での停車処理（普通列車のみA, B, C駅で少し停車）
-      if (t.stationStopTimer > 0) {
-        t.stationStopTimer--;
-        t.speed = 0;
-        continue;
-      }
-
-      // B駅（中央）でのポイント分岐判定（x = 340 付近を通過する瞬間）
-      if (t.x >= SIDING_START - 2 && t.x <= SIDING_START + 2 && t.track === "main") {
-        if (switchToSiding) {
-          // 待避線にすでに別の列車がいる場合は進入不可（閉塞保護）
-          const sidingOccupied = trains.some(other => other !== t && other.track === "siding");
-          if (!sidingOccupied) {
-            t.track = "siding";
-          }
-        }
-      }
-
-      // B駅での停車トリガー（普通列車がB駅ホーム位置 x=400 に達したら一定時間停車）
-      if (t.type === "local" && Math.abs(t.x - 400) < 1.5 && !t.stoppedAtB) {
-        t.stoppedAtB = true;
-        t.stationStopTimer = 90; // 約1.5秒停車
-        t.speed = 0;
-        continue;
-      }
-
-      // 待避線から本線への合流（x = 460 付近）
-      if (t.track === "siding" && t.x >= SIDING_END) {
-        // 待避線の出発信号が「停止（赤）」なら、出口手前で停止する
-        if (holdSidingTrain) {
-          t.speed = 0;
-          continue;
-        }
-        // 本線側の合流地点付近（x = 420〜520）に列車がいたら合流待ちで停止（衝突防止）
-        const mainLineBusy = trains.some(other =>
-          other !== t && other.track === "main" && other.x > 400 && other.x < 530
-        );
-        if (mainLineBusy) {
-          t.speed = 0;
-          continue;
-        }
-        // 安全なら本線へ合流
-        t.track = "main";
-      }
-
-      // 2. 閉塞（前方列車との車間距離チェック）
-      let safeDistance = 75; // 最小車間距離（これより近づくと赤信号で停止）
-      let minGap = 9999;
-
-      for (let j = 0; j < trains.length; j++) {
-        if (i === j) continue;
-        let other = trains[j];
-
-        // 同じ線路（本線同士、または待避線同士）にいる前方列車を探す
-        if (t.track === other.track && other.x > t.x) {
-          let gap = other.x - t.x;
-          if (gap < minGap) {
-            minGap = gap;
-          }
-        }
-        // 本線走行中でも、もうすぐ待避線に入る設定のときは待避線内の列車も警戒する
-        if (t.track === "main" && switchToSiding && t.x < SIDING_START && other.track === "siding") {
-          let gap = other.x - t.x;
-          if (gap < minGap) minGap = gap;
-        }
-      }
-
-      // 3. 信号現示に応じた速度制御（ATC / 閉塞制御）
-      if (minGap < safeDistance) {
-        // 赤信号（停止現示）：前方に列車がいるため停止
-        t.speed = 0;
-      } else if (minGap < safeDistance * 1.8) {
-        // 黄信号（注意現示）：前方に近づいているため減速
-        t.speed = t.maxSpeed * 0.4;
-      } else {
-        // 青信号（進行現示）：最高速度まで加速
-        if (t.speed < t.maxSpeed) {
-          t.speed += 0.05;
-        } else {
-          t.speed = t.maxSpeed;
-        }
-      }
-
-      // 位置の更新
-      t.x += t.speed;
-    }
-
-    // 終点（C駅の先 x > 820）に到達した列車をリストから削除
-    trains = trains.filter(t => t.x <= 820);
-  }
-
-  // --- 画面描画ロジック ---
-  function draw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // 1. 線路（本線）の描画
-    ctx.strokeStyle = "#616e7c";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(OFFSET_X, MAIN_Y);
-    ctx.lineTo(OFFSET_X + TRACK_LENGTH, MAIN_Y);
-    ctx.stroke();
-
-    // 2. 待避線（B駅）の描画
-    ctx.strokeStyle = switchToSiding ? "#fbbf24" : "#616e7c";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(OFFSET_X + SIDING_START, MAIN_Y);
-    ctx.lineTo(OFFSET_X + SIDING_START + 25, SIDING_Y);
-    ctx.lineTo(OFFSET_X + SIDING_END - 25, SIDING_Y);
-    ctx.lineTo(OFFSET_X + SIDING_END, MAIN_Y);
-    ctx.stroke();
-
-    // ポイント開通方向のハイライト（本線側）
-    if (!switchToSiding) {
-      ctx.strokeStyle = "#4db8ff";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(OFFSET_X + SIDING_START, MAIN_Y);
-      ctx.lineTo(OFFSET_X + SIDING_START + 30, MAIN_Y);
-      ctx.stroke();
-    }
-
-    // 3. 駅ホームの描画（A駅・B駅・C駅）
-    drawStation(OFFSET_X + 30, MAIN_Y - 22, "A駅（始発）");
-    drawStation(OFFSET_X + 400, MAIN_Y - 22, "B駅（待避可能駅）");
-    drawStation(OFFSET_X + 760, MAIN_Y - 22, "C駅（終着）");
-
-    // 4. 待避線出発信号機の描画
-    const sigX = OFFSET_X + SIDING_END - 25;
-    const sigY = SIDING_Y + 18;
-    ctx.fillStyle = holdSidingTrain ? "#ef4444" : "#10b981";
-    ctx.beginPath();
-    ctx.arc(sigX, sigY, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#9aa5b1";
-    ctx.font = "11px sans-serif";
-    ctx.fillText(holdSidingTrain ? "出発:停止" : "出発:進行", sigX - 22, sigY + 18);
-
-    // 5. 列車の描画
-    for (let t of trains) {
-      let drawX = OFFSET_X + t.x;
-      let drawY = MAIN_Y;
-
-      // 待避線進入・合流中のY座標補間
-      if (t.track === "siding") {
-        if (t.x < SIDING_START + 25) {
-          let ratio = (t.x - SIDING_START) / 25;
-          drawY = MAIN_Y + (SIDING_Y - MAIN_Y) * Math.max(0, ratio);
-        } else {
-          drawY = SIDING_Y;
-        }
-      }
-
-      // 列車本体（四角形）
-      ctx.fillStyle = t.type === "express" ? "#ef4444" : "#3b82f6";
-      ctx.fillRect(drawX - 18, drawY - 10, 36, 20);
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(drawX - 18, drawY - 10, 36, 20);
-
-      // 列車名ラベル
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 11px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(t.name, drawX, drawY - 15);
-      ctx.textAlign = "left";
-    }
-  }
-
-  function drawStation(x, y, label) {
-    ctx.fillStyle = "#3e4c59";
-    ctx.fillRect(x - 30, y, 60, 10);
-    ctx.fillStyle = "#cbd2d9";
-    ctx.font = "12px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(label, x, y - 6);
-    ctx.textAlign = "left";
-  }
-
-  // --- ゲームループ起動 ---
-  function loop() {
-    update();
-    draw();
-    requestAnimationFrame(loop);
-  }
-
-  // 初期状態で普通列車と特急列車を1本ずつ配置
-  spawnTrain("local");
-  setTimeout(() => spawnTrain("express"), 2500);
-
-  loop();
-</script>
+  </script>
 </body>
 </html>
