@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>鉄道運行管理シミュレーター（プロトタイプ）</title>
+  <style>
+    body {
+      font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", sans-serif;
+      background-color: #12151a;
+      color: #e0e6ed;
+      text-align: center;
+      margin: 0;
+      padding: 20px;
+    }
+    h1 {
+      font-size: 22px;
+      margin-bottom: 5px;
+      color: #4db8ff;
+    }
+    p.desc {
+      font-size: 13px;
+      color: #9aa5b1;
+      margin-top: 0;
+      margin-bottom: 15px;
+    }
+    canvas {
+      background-color: #1b2028;
+      border: 2px solid #323f4b;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+      display: block;
+      margin: 0 auto;
+    }
+    .controls {
+      margin-top: 15px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    button {
+      background-color: #2b3648;
+      color: #ffffff;
+      border: 1px solid #4c607a;
+      padding: 10px 18px;
+      font-size: 14px;
+      font-weight: bold;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    button:hover {
+      background-color: #3d4d66;
+    }
+    button.active {
+      background-color: #d97706;
+      border-color: #fbbf24;
+    }
+    button.spawn-local {
+      background-color: #1d4ed8;
+      border-color: #60a5fa;
+    }
+    button.spawn-exp {
+      background-color: #b91c1c;
+      border-color: #f87171;
+    }
+    .status-panel {
+      margin-top: 15px;
+      font-size: 13px;
+      color: #cbd2d9;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>簡易 鉄道運行管理シミュレーター</h1>
+  <p class="desc">「B駅（中央駅）」の進入ポイントを切り替え、普通列車を待避線に入れて特急を追い抜かせてみましょう。</p>
+
+  <!-- 路線図を描画するキャンバス -->
+  <canvas id="simCanvas" width="900" height="280"></canvas>
+
+  <!-- 指令操作ボタン -->
+  <div class="controls">
+    <button id="btnSwitch" onclick="toggleSwitch()">B駅 進入ポイント：【現在：本線（直進）】</button>
+    <button id="btnHoldSiding" onclick="toggleHoldSiding()">B駅 待避線出発信号：【現在：進行（青）】</button>
+    <button class="spawn-local" onclick="spawnTrain('local')">＋ 普通列車を発車（遅い）</button>
+    <button class="spawn-exp" onclick="spawnTrain('express')">＋ 特急列車を発車（速い）</button>
+  </div>
+
+  <div class="status-panel" id="statusText">
+    操作ヒント：普通列車がB駅に近づいたら「進入ポイント」を待避線に切り替え、待避線に入ったら「待避線出発信号」を停止（赤）にして特急を先に行かせます。
+  </div>
+
+<script>
+  const canvas = document.getElementById("simCanvas");
+  const ctx = canvas.getContext("2d");
+
+  // --- 路線とシステムの設定 ---
+  const TRACK_LENGTH = 800; // 線路の論理的な長さ (0〜800)
+  const OFFSET_X = 50;      // 描画の左余白
+  const MAIN_Y = 120;       // 本線のY座標
+  const SIDING_Y = 190;     // 待避線のY座標
+
+  // B駅（待避駅）の区間定義 (x = 340 〜 460)
+  const SIDING_START = 340;
+  const SIDING_END = 460;
+
+  // 指令員が操作する状態フラグ
+  let switchToSiding = false; // false: 本線へ直進, true: 待避線へ分岐
+  let holdSidingTrain = false; // true: 待避線の出口信号を赤（抑止）にする
+
+  // 列車のリスト
+  let trains = [];
+  let trainCounter = 1;
+
+  // --- UI操作関数 ---
+  function toggleSwitch() {
+    switchToSiding = !switchToSiding;
+    const btn = document.getElementById("btnSwitch");
+    if (switchToSiding) {
+      btn.textContent = "B駅 進入ポイント：【現在：待避線（分岐）】";
+      btn.classList.add("active");
+    } else {
+      btn.textContent = "B駅 進入ポイント：【現在：本線（直進）】";
+      btn.classList.remove("active");
+    }
+  }
+
+  function toggleHoldSiding() {
+    holdSidingTrain = !holdSidingTrain;
+    const btn = document.getElementById("btnHoldSiding");
+    if (holdSidingTrain) {
+      btn.textContent = "B駅 待避線出発信号：【現在：停止（赤）】";
+      btn.classList.add("active");
+    } else {
+      btn.textContent = "B駅 待避線出発信号：【現在：進行（青）】";
+      btn.classList.remove("active");
+    }
+  }
+
+  // 新しい列車をA駅（左端）から発車させる
+  function spawnTrain(type) {
+    // スタート地点付近にすでに列車がいる場合は発車できない（閉塞チェック）
+    const blocked = trains.some(t => t.x < 70 && t.track === "main");
+    if (blocked) {
+      alert("A駅の出発信号が赤（前方に列車が在線中）のため発車できません！");
+      return;
+    }
+
+    trains.push({
+      id: trainCounter++,
+      type: type, // 'local' (普通) または 'express' (特急)
+      name: (type === "express" ? "特急" : "普通") + trainCounter,
+      x: 10,
+      maxSpeed: type === "express" ? 2.2 : 1.1,
+      speed: 0,
+      track: "main", // 'main' (本線) または 'siding' (待避線)
+      stationStopTimer: 0 // 駅停車時間カウンター
+    });
+  }
+
+  // --- メインの物理・運行ロジック（毎フレーム実行） ---
+  function update() {
+    for (let i = 0; i < trains.length; i++) {
+      let t = trains[i];
+
+      // 1. 駅での停車処理（普通列車のみA, B, C駅で少し停車）
+      if (t.stationStopTimer > 0) {
+        t.stationStopTimer--;
+        t.speed = 0;
+        continue;
+      }
+
+      // B駅（中央）でのポイント分岐判定（x = 340 付近を通過する瞬間）
+      if (t.x >= SIDING_START - 2 && t.x <= SIDING_START + 2 && t.track === "main") {
+        if (switchToSiding) {
+          // 待避線にすでに別の列車がいる場合は進入不可（閉塞保護）
+          const sidingOccupied = trains.some(other => other !== t && other.track === "siding");
+          if (!sidingOccupied) {
+            t.track = "siding";
+          }
+        }
+      }
+
+      // B駅での停車トリガー（普通列車がB駅ホーム位置 x=400 に達したら一定時間停車）
+      if (t.type === "local" && Math.abs(t.x - 400) < 1.5 && !t.stoppedAtB) {
+        t.stoppedAtB = true;
+        t.stationStopTimer = 90; // 約1.5秒停車
+        t.speed = 0;
+        continue;
+      }
+
+      // 待避線から本線への合流（x = 460 付近）
+      if (t.track === "siding" && t.x >= SIDING_END) {
+        // 待避線の出発信号が「停止（赤）」なら、出口手前で停止する
+        if (holdSidingTrain) {
+          t.speed = 0;
+          continue;
+        }
+        // 本線側の合流地点付近（x = 420〜520）に列車がいたら合流待ちで停止（衝突防止）
+        const mainLineBusy = trains.some(other =>
+          other !== t && other.track === "main" && other.x > 400 && other.x < 530
+        );
+        if (mainLineBusy) {
+          t.speed = 0;
+          continue;
+        }
+        // 安全なら本線へ合流
+        t.track = "main";
+      }
+
+      // 2. 閉塞（前方列車との車間距離チェック）
+      let safeDistance = 75; // 最小車間距離（これより近づくと赤信号で停止）
+      let minGap = 9999;
+
+      for (let j = 0; j < trains.length; j++) {
+        if (i === j) continue;
+        let other = trains[j];
+
+        // 同じ線路（本線同士、または待避線同士）にいる前方列車を探す
+        if (t.track === other.track && other.x > t.x) {
+          let gap = other.x - t.x;
+          if (gap < minGap) {
+            minGap = gap;
+          }
+        }
+        // 本線走行中でも、もうすぐ待避線に入る設定のときは待避線内の列車も警戒する
+        if (t.track === "main" && switchToSiding && t.x < SIDING_START && other.track === "siding") {
+          let gap = other.x - t.x;
+          if (gap < minGap) minGap = gap;
+        }
+      }
+
+      // 3. 信号現示に応じた速度制御（ATC / 閉塞制御）
+      if (minGap < safeDistance) {
+        // 赤信号（停止現示）：前方に列車がいるため停止
+        t.speed = 0;
+      } else if (minGap < safeDistance * 1.8) {
+        // 黄信号（注意現示）：前方に近づいているため減速
+        t.speed = t.maxSpeed * 0.4;
+      } else {
+        // 青信号（進行現示）：最高速度まで加速
+        if (t.speed < t.maxSpeed) {
+          t.speed += 0.05;
+        } else {
+          t.speed = t.maxSpeed;
+        }
+      }
+
+      // 位置の更新
+      t.x += t.speed;
+    }
+
+    // 終点（C駅の先 x > 820）に到達した列車をリストから削除
+    trains = trains.filter(t => t.x <= 820);
+  }
+
+  // --- 画面描画ロジック ---
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 1. 線路（本線）の描画
+    ctx.strokeStyle = "#616e7c";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(OFFSET_X, MAIN_Y);
+    ctx.lineTo(OFFSET_X + TRACK_LENGTH, MAIN_Y);
+    ctx.stroke();
+
+    // 2. 待避線（B駅）の描画
+    ctx.strokeStyle = switchToSiding ? "#fbbf24" : "#616e7c";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(OFFSET_X + SIDING_START, MAIN_Y);
+    ctx.lineTo(OFFSET_X + SIDING_START + 25, SIDING_Y);
+    ctx.lineTo(OFFSET_X + SIDING_END - 25, SIDING_Y);
+    ctx.lineTo(OFFSET_X + SIDING_END, MAIN_Y);
+    ctx.stroke();
+
+    // ポイント開通方向のハイライト（本線側）
+    if (!switchToSiding) {
+      ctx.strokeStyle = "#4db8ff";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(OFFSET_X + SIDING_START, MAIN_Y);
+      ctx.lineTo(OFFSET_X + SIDING_START + 30, MAIN_Y);
+      ctx.stroke();
+    }
+
+    // 3. 駅ホームの描画（A駅・B駅・C駅）
+    drawStation(OFFSET_X + 30, MAIN_Y - 22, "A駅（始発）");
+    drawStation(OFFSET_X + 400, MAIN_Y - 22, "B駅（待避可能駅）");
+    drawStation(OFFSET_X + 760, MAIN_Y - 22, "C駅（終着）");
+
+    // 4. 待避線出発信号機の描画
+    const sigX = OFFSET_X + SIDING_END - 25;
+    const sigY = SIDING_Y + 18;
+    ctx.fillStyle = holdSidingTrain ? "#ef4444" : "#10b981";
+    ctx.beginPath();
+    ctx.arc(sigX, sigY, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#9aa5b1";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(holdSidingTrain ? "出発:停止" : "出発:進行", sigX - 22, sigY + 18);
+
+    // 5. 列車の描画
+    for (let t of trains) {
+      let drawX = OFFSET_X + t.x;
+      let drawY = MAIN_Y;
+
+      // 待避線進入・合流中のY座標補間
+      if (t.track === "siding") {
+        if (t.x < SIDING_START + 25) {
+          let ratio = (t.x - SIDING_START) / 25;
+          drawY = MAIN_Y + (SIDING_Y - MAIN_Y) * Math.max(0, ratio);
+        } else {
+          drawY = SIDING_Y;
+        }
+      }
+
+      // 列車本体（四角形）
+      ctx.fillStyle = t.type === "express" ? "#ef4444" : "#3b82f6";
+      ctx.fillRect(drawX - 18, drawY - 10, 36, 20);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(drawX - 18, drawY - 10, 36, 20);
+
+      // 列車名ラベル
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(t.name, drawX, drawY - 15);
+      ctx.textAlign = "left";
+    }
+  }
+
+  function drawStation(x, y, label) {
+    ctx.fillStyle = "#3e4c59";
+    ctx.fillRect(x - 30, y, 60, 10);
+    ctx.fillStyle = "#cbd2d9";
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(label, x, y - 6);
+    ctx.textAlign = "left";
+  }
+
+  // --- ゲームループ起動 ---
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // 初期状態で普通列車と特急列車を1本ずつ配置
+  spawnTrain("local");
+  setTimeout(() => spawnTrain("express"), 2500);
+
+  loop();
+</script>
+</body>
+</html>
